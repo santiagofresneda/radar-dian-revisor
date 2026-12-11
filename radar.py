@@ -24,7 +24,7 @@ import urllib.request
 
 from playwright.sync_api import sync_playwright
 
-AGENDADOR = "https://agendamiento.dian.gov.co/"
+AGENDADOR = "https://agendamiento.dian.gov.co/?recurso=CitasDIAN"
 PASOS = ["Agendar cita", "Persona Natural", "Videoatención", "Devoluciones"]
 SIN_CUPO = re.compile(r"no se encontraron especialidades", re.I)
 ELECTRICO = re.compile(r"el[eé]ctric|h[ií]brid", re.I)
