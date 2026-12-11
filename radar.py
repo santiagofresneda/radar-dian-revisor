@@ -101,7 +101,14 @@ def abandonar(page, etiqueta, fallas, motivo):
 
 def clic(page, etiqueta, fallas, hasta):
     objetivo = compactar(etiqueta)
+    siguiente = time.time() + 10
     while not page.evaluate(CLIC_JS, objetivo):
+        # Si tras elegir la opción anterior la página no avanza sola, toca
+        # "Siguiente", como haría una persona.
+        if time.time() > siguiente:
+            if page.evaluate(CLIC_JS, "siguiente"):
+                print(f'Toqué "Siguiente" esperando "{etiqueta}"', file=sys.stderr)
+            siguiente = time.time() + 10
         if ERROR_PAGINA.search(texto_pagina(page)):
             abandonar(page, etiqueta, fallas, "la página mostró un error")
         if time.time() > hasta:
@@ -122,12 +129,12 @@ def recorrer():
                 timezone_id="America/Bogota",
             )
             page = contexto.new_page()
-            # Sin imágenes, fuentes ni video: más rápido. Los estilos sí, porque
-            # de ellos depende saber qué es un botón.
+            # Sin fuentes ni video: más rápido. Las imágenes sí, porque las
+            # opciones de cada paso son tarjetas con imagen.
             page.route(
                 "**/*",
                 lambda r: r.abort()
-                if r.request.resource_type in ("image", "font", "media")
+                if r.request.resource_type in ("font", "media")
                 else r.continue_(),
             )
             page.on("response", lambda res: fallas.append(res.status) if res.status >= 400 else None)
