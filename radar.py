@@ -110,8 +110,9 @@ def recorrer():
                     if intento == 2:
                         raise
                     time.sleep(5)
+            # Las opciones de cada paso las trae la DIAN aparte y a veces tardan.
             for paso in PASOS[1:]:
-                clic(page, paso, fallas)
+                clic(page, paso, fallas, espera=45)
             texto = ""
             for _ in range(20):  # hasta 10 s a que diga si hay o no
                 texto = texto_pagina(page)
