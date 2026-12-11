@@ -99,8 +99,18 @@ def recorrer():
                 else r.continue_(),
             )
             page.on("response", lambda res: fallas.append(res.status) if res.status >= 400 else None)
-            page.goto(AGENDADOR, wait_until="domcontentloaded", timeout=30000)
-            for paso in PASOS:
+            # La DIAN a veces tarda en cargar: espera hasta 60 s y, si la
+            # página llega en blanco o no carga, lo intenta una vez más.
+            for intento in (1, 2):
+                try:
+                    page.goto(AGENDADOR, wait_until="domcontentloaded", timeout=60000)
+                    clic(page, PASOS[0], fallas, espera=40)
+                    break
+                except Exception:
+                    if intento == 2:
+                        raise
+                    time.sleep(5)
+            for paso in PASOS[1:]:
                 clic(page, paso, fallas)
             texto = ""
             for _ in range(20):  # hasta 10 s a que diga si hay o no
