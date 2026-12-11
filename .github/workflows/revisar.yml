@@ -18,7 +18,8 @@ permissions:
 jobs:
   revisar:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    # La instalación a veces tarda; la revisión misma se corta a los 4 minutos.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,10 +27,12 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Instalar Playwright y Chromium
+        timeout-minutes: 5
         run: |
           pip install -r requirements.txt
           python -m playwright install --with-deps chromium
       - name: Revisar y reportar
+        timeout-minutes: 4
         env:
           RADAR_DIRECCION: ${{ secrets.RADAR_DIRECCION }}
           RADAR_CODIGO: ${{ secrets.RADAR_CODIGO }}
