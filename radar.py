@@ -75,7 +75,22 @@ ERROR_PAGINA = re.compile(
 )
 
 
+PENDIENTES = {}
+FALLIDAS = []
+
+
+def diagnostico():
+    # Solo va al registro de GitHub Actions: direcciones de la DIAN, sin datos de nadie.
+    ahora = time.time()
+    lentas = sorted(((ahora - t, u) for u, t in PENDIENTES.items()), reverse=True)[:5]
+    for seg, u in lentas:
+        print(f"Sin respuesta hace {seg:.0f} s: {u}", file=sys.stderr)
+    for f in FALLIDAS[-5:]:
+        print(f"Falló: {f}", file=sys.stderr)
+
+
 def abandonar(page, etiqueta, fallas, motivo):
+    diagnostico()
     visto = texto_pagina(page)[:160]
     msg = f'No apareció "{etiqueta}" en el agendador ({motivo}).'
     if fallas:
@@ -116,6 +131,10 @@ def recorrer():
                 else r.continue_(),
             )
             page.on("response", lambda res: fallas.append(res.status) if res.status >= 400 else None)
+            corta = lambda u: u.split("?")[0][:120]
+            page.on("request", lambda q: PENDIENTES.__setitem__(corta(q.url), time.time()))
+            page.on("requestfinished", lambda q: PENDIENTES.pop(corta(q.url), None))
+            page.on("requestfailed", lambda q: (PENDIENTES.pop(corta(q.url), None), FALLIDAS.append(f"{corta(q.url)} {q.failure}")))
             restante = lambda: max(1000, int((hasta - time.time()) * 1000))
             try:
                 page.goto(AGENDADOR, wait_until="domcontentloaded", timeout=restante())
