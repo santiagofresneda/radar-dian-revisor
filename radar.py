@@ -121,7 +121,10 @@ def recorrer():
     fallas = []
     hasta = time.time() + LIMITE_SEG
     with sync_playwright() as p:
-        navegador = p.chromium.launch(headless=True)
+        # En GitHub se usa el Chrome que ya trae la máquina si existe (RADAR_CANAL=chrome),
+        # para no depender de descargas que a veces se quedan colgadas.
+        canal = os.environ.get("RADAR_CANAL") or None
+        navegador = p.chromium.launch(headless=True, channel=canal)
         try:
             contexto = navegador.new_context(
                 viewport={"width": 1280, "height": 900},

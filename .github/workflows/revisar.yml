@@ -27,13 +27,28 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Instalar Playwright y Chromium
-        timeout-minutes: 5
+        id: instalar
+        # Si la instalación se cuelga, no es un fallo del radar: se salta esta
+        # revisión sin error y la siguiente lo intenta otra vez.
+        continue-on-error: true
+        timeout-minutes: 4
         run: |
           pip install -r requirements.txt
-          python -m playwright install --with-deps chromium
+          if command -v google-chrome >/dev/null 2>&1; then
+            echo "Uso el Chrome que ya trae la máquina."
+            echo "RADAR_CANAL=chrome" >> "$GITHUB_ENV"
+          else
+            python -m playwright install chromium
+            python -c "from playwright.sync_api import sync_playwright as s; p=s().start(); p.chromium.launch().close(); p.stop()" \
+              || python -m playwright install-deps chromium
+          fi
       - name: Revisar y reportar
+        if: steps.instalar.outcome == 'success'
         timeout-minutes: 4
         env:
           RADAR_DIRECCION: ${{ secrets.RADAR_DIRECCION }}
           RADAR_CODIGO: ${{ secrets.RADAR_CODIGO }}
         run: python radar.py
+      - name: Revisión saltada
+        if: steps.instalar.outcome != 'success'
+        run: echo "No se pudo preparar el navegador a tiempo; la siguiente revisión lo intenta otra vez."
