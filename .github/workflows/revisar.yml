@@ -1,0 +1,36 @@
+name: Revisar agendador DIAN
+
+on:
+  schedule:
+    # Cada 5 minutos de 6:00 a. m. a 7:55 p. m. en Bogotá (UTC-5).
+    # GitHub usa hora UTC y suele arrancar unos minutos tarde.
+    - cron: "*/5 11-23 * * *"
+    - cron: "*/5 0 * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: radar
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar Playwright y Chromium
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Revisar y reportar
+        env:
+          RADAR_DIRECCION: ${{ secrets.RADAR_DIRECCION }}
+          RADAR_CODIGO: ${{ secrets.RADAR_CODIGO }}
+        run: python radar.py
