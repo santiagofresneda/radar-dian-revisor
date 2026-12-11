@@ -64,23 +64,40 @@ def texto_pagina(page):
     return normal(page.evaluate("() => document.body ? document.body.innerText : ''"))
 
 
-def clic(page, etiqueta, fallas, espera=20):
+# Una revisión tiene hasta 3 minutos. En cada paso espera lo que haga falta a
+# que la DIAN muestre la opción; abandona antes solo si la página muestra un
+# error. La siguiente revisión, 5 minutos después, lo vuelve a intentar.
+LIMITE_SEG = 180
+ERROR_PAGINA = re.compile(
+    r"ocurri[oó] un error|error inesperado|se produjo un error|servicio no (est[aá] )?disponible"
+    r"|intente (nuevamente|de nuevo|m[aá]s tarde)|no (fue|es) posible (procesar|atender|conectar)",
+    re.I,
+)
+
+
+def abandonar(page, etiqueta, fallas, motivo):
+    visto = texto_pagina(page)[:160]
+    msg = f'No apareció "{etiqueta}" en el agendador ({motivo}).'
+    if fallas:
+        msg += f" La DIAN respondió {', '.join(map(str, fallas[-3:]))} a la página."
+    msg += f" Se veía: {visto}" if visto else " La página estaba en blanco."
+    raise RuntimeError(msg)
+
+
+def clic(page, etiqueta, fallas, hasta):
     objetivo = compactar(etiqueta)
-    hasta = time.time() + espera
     while not page.evaluate(CLIC_JS, objetivo):
+        if ERROR_PAGINA.search(texto_pagina(page)):
+            abandonar(page, etiqueta, fallas, "la página mostró un error")
         if time.time() > hasta:
-            visto = texto_pagina(page)[:160]
-            msg = f'No apareció "{etiqueta}" en el agendador.'
-            if fallas:
-                msg += f" La DIAN respondió {', '.join(map(str, fallas[-3:]))} a la página."
-            msg += f" Se veía: {visto}" if visto else " La página estaba en blanco."
-            raise RuntimeError(msg)
-        time.sleep(0.5)
+            abandonar(page, etiqueta, fallas, "pasaron 3 minutos")
+        time.sleep(1)
     time.sleep(0.8)
 
 
 def recorrer():
     fallas = []
+    hasta = time.time() + LIMITE_SEG
     with sync_playwright() as p:
         navegador = p.chromium.launch(headless=True)
         try:
@@ -99,26 +116,24 @@ def recorrer():
                 else r.continue_(),
             )
             page.on("response", lambda res: fallas.append(res.status) if res.status >= 400 else None)
-            # La DIAN a veces tarda en cargar: espera hasta 60 s y, si la
-            # página llega en blanco o no carga, lo intenta una vez más.
-            for intento in (1, 2):
-                try:
-                    page.goto(AGENDADOR, wait_until="domcontentloaded", timeout=60000)
-                    clic(page, PASOS[0], fallas, espera=40)
-                    break
-                except Exception:
-                    if intento == 2:
-                        raise
-                    time.sleep(5)
-            # Las opciones de cada paso las trae la DIAN aparte y a veces tardan.
-            for paso in PASOS[1:]:
-                clic(page, paso, fallas, espera=45)
+            restante = lambda: max(1000, int((hasta - time.time()) * 1000))
+            try:
+                page.goto(AGENDADOR, wait_until="domcontentloaded", timeout=restante())
+            except Exception:
+                abandonar(page, PASOS[0], fallas, "la página no terminó de cargar en 3 minutos")
+            for paso in PASOS:
+                clic(page, paso, fallas, hasta)
             texto = ""
-            for _ in range(20):  # hasta 10 s a que diga si hay o no
+            fin = min(hasta, time.time() + 20)
+            while True:  # hasta 20 s a que diga si hay o no especialidades
                 texto = texto_pagina(page)
                 if SIN_CUPO.search(texto) or ELECTRICO.search(texto):
                     break
-                time.sleep(0.5)
+                if ERROR_PAGINA.search(texto):
+                    abandonar(page, "la lista de especialidades", fallas, "la página mostró un error")
+                if time.time() > fin:
+                    break
+                time.sleep(1)
         finally:
             navegador.close()
 
