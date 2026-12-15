@@ -295,7 +295,11 @@ def main():
     if "--explorar" in sys.argv:
         i = sys.argv.index("--explorar")
         ruta = sys.argv[i + 1] if i + 1 < len(sys.argv) else "Agendar cita>Persona Natural>Videoatención"
-        return explorar(ruta)
+        try:
+            return explorar(ruta)
+        except Exception as e:  # explorar nunca marca la corrida como fallida
+            print("No se pudo explorar:", str(e)[:300])
+            return 0
     probar = "--probar" in sys.argv
     inicio = time.time()
     try:
