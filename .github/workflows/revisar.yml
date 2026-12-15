@@ -2,14 +2,20 @@ name: Revisar agendador DIAN
 
 on:
   schedule:
-    # Cada 5 minutos de 6:00 a. m. a 7:55 p. m. en Bogotá (UTC-5).
-    # GitHub usa hora UTC y suele arrancar unos minutos tarde.
+    # Respaldo cada 5 minutos de 6:00 a. m. a 7:55 p. m. en Bogotá (UTC-5).
+    # El radar además pide una revisión cada minuto con workflow_dispatch.
     - cron: "*/5 11-23 * * *"
     - cron: "*/5 0 * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      explorar:
+        description: "Ruta a explorar sin escribir nada (pasos separados por >)"
+        required: false
+        default: ""
 
+# El modo explorar va en su propio grupo para no frenar las revisiones.
 concurrency:
-  group: radar
+  group: radar${{ inputs.explorar && '-explorar' || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -42,8 +48,14 @@ jobs:
             python -c "from playwright.sync_api import sync_playwright as s; p=s().start(); p.chromium.launch().close(); p.stop()" \
               || python -m playwright install-deps chromium
           fi
+      - name: Explorar el formulario (solo lectura)
+        if: steps.instalar.outcome == 'success' && inputs.explorar != ''
+        timeout-minutes: 4
+        env:
+          EXPLORAR: ${{ inputs.explorar }}
+        run: python radar.py --explorar "$EXPLORAR"
       - name: Revisar y reportar
-        if: steps.instalar.outcome == 'success'
+        if: steps.instalar.outcome == 'success' && inputs.explorar == ''
         timeout-minutes: 4
         env:
           RADAR_DIRECCION: ${{ secrets.RADAR_DIRECCION }}

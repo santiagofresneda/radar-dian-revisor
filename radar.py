@@ -8,10 +8,14 @@ de vehículos eléctricos, y le cuenta el resultado al Worker del radar, que es
 el que avisa en el teléfono.
 
 Nunca llena el formulario, nunca toca el código de seguridad y nunca reserva.
-GitHub Actions lo corre cada 5 minutos de 6 a. m. a 8 p. m. (Bogotá).
+El radar le pide a GitHub una revisión cada minuto de 6 a. m. a 8 p. m. (Bogotá).
 
 Uso:  python radar.py            revisa y reporta al Worker
       python radar.py --probar   revisa y solo muestra el resultado aquí
+      python radar.py --explorar "Agendar cita>Persona Natural>Videoatención"
+                                 recorre esa ruta y solo imprime cómo está armada
+                                 la página (opciones y campos del formulario).
+                                 No escribe nada, no envía nada y no reporta.
 """
 import json
 import os
@@ -86,7 +90,7 @@ def texto_pagina(page):
 
 # Una revisión tiene hasta 3 minutos. En cada paso espera lo que haga falta a
 # que la DIAN muestre la opción; abandona antes solo si la página muestra un
-# error. La siguiente revisión, 5 minutos después, lo vuelve a intentar.
+# error. La siguiente revisión, un minuto después, lo vuelve a intentar.
 LIMITE_SEG = 180
 ERROR_PAGINA = re.compile(
     r"ocurri[oó] un error|error inesperado|se produjo un error|servicio no (est[aá] )?disponible"
@@ -119,13 +123,13 @@ def abandonar(page, etiqueta, fallas, motivo):
     raise RuntimeError(msg)
 
 
-def clic(page, etiqueta, fallas, hasta):
+def clic(page, etiqueta, fallas, hasta, siguiente_auto=True):
     objetivo = compactar(etiqueta)
     siguiente = time.time() + 10
     while not page.evaluate(CLIC_JS, objetivo):
         # Si tras elegir la opción anterior la página no avanza sola, toca
         # "Siguiente", como haría una persona.
-        if time.time() > siguiente:
+        if siguiente_auto and time.time() > siguiente:
             if page.evaluate(CLIC_JS, "siguiente"):
                 print(f'Toqué "Siguiente" esperando "{etiqueta}"', file=sys.stderr)
             siguiente = time.time() + 10
@@ -197,6 +201,80 @@ def recorrer():
     return estado, texto[:1500]
 
 
+# ---------- Modo explorar ----------
+# Solo lee. Sirve para saber cómo está armado el formulario de la DIAN y
+# preparar un atajo del iPhone que la persona usa en su propio Safari.
+# Nunca escribe en un campo, nunca envía y nunca toca horarios, botones de
+# confirmar ni el código de seguridad.
+PROHIBIDO = re.compile(
+    r"\d{1,2}:\d{2}|confirm|reserv|enviar|finaliz|guardar|aceptar|captcha|seguridad|agendar(?!cita)",
+    re.I,
+)
+
+LEER_JS = """() => {
+  const visible = (el) => !!el.getClientRects().length && getComputedStyle(el).visibility !== "hidden";
+  const etiqueta = (el) => {
+    if (el.id) {
+      const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      if (l) return l.innerText.trim();
+    }
+    const l = el.closest("label");
+    if (l) return l.innerText.trim();
+    const prev = el.closest("div") && el.closest("div").previousElementSibling;
+    return prev ? (prev.innerText || "").trim().slice(0, 80) : "";
+  };
+  const campos = [];
+  for (const el of document.querySelectorAll("input, select, textarea")) {
+    if (!visible(el) || el.type === "hidden") continue;
+    campos.push({
+      tag: el.tagName.toLowerCase(), type: el.type || "", name: el.name || "", id: el.id || "",
+      placeholder: el.placeholder || "", aria: el.getAttribute("aria-label") || "",
+      autocomplete: el.getAttribute("autocomplete") || "", requerido: el.required,
+      etiqueta: etiqueta(el),
+      opciones: el.tagName === "SELECT" ? [...el.options].slice(0, 15).map((o) => o.text.trim()) : undefined,
+    });
+  }
+  const opciones = [];
+  for (const el of document.querySelectorAll("body *")) {
+    if (getComputedStyle(el).cursor !== "pointer" || !visible(el)) continue;
+    const t = (el.innerText || "").trim().replace(/\\s+/g, " ");
+    if (t && t.length < 120 && !opciones.includes(t)) opciones.push(t);
+  }
+  const marcos = [...document.querySelectorAll("iframe")].map((f) => (f.src || "").split("?")[0]);
+  return { url: location.href.split("?")[0], campos, opciones: opciones.slice(0, 60), marcos };
+}"""
+
+
+def explorar(ruta):
+    pasos = [p.strip() for p in ruta.split(">") if p.strip()]
+    for i, paso in enumerate(pasos):
+        if PROHIBIDO.search(paso) and not (i == 0 and compactar(paso) == "agendarcita"):
+            raise SystemExit(f'No exploro "{paso}": parece un horario o un botón que reserva o envía.')
+    fallas = []
+    hasta = time.time() + LIMITE_SEG
+    with sync_playwright() as p:
+        canal = os.environ.get("RADAR_CANAL") or None
+        navegador = p.chromium.launch(headless=True, channel=canal)
+        try:
+            page = navegador.new_context(
+                viewport={"width": 1280, "height": 900}, locale="es-CO", timezone_id="America/Bogota"
+            ).new_page()
+            page.on("response", lambda res: fallas.append(res.status) if res.status >= 400 else None)
+            page.goto(AGENDADOR, wait_until="domcontentloaded", timeout=120000)
+            for paso in pasos:
+                clic(page, paso, fallas, hasta, siguiente_auto=False)
+                print(f"== Toqué: {paso}")
+            time.sleep(5)
+            info = page.evaluate(LEER_JS)
+            print("== Texto de la página:")
+            print(texto_pagina(page)[:2500])
+            print("== Estructura:")
+            print(json.dumps(info, ensure_ascii=False, indent=1))
+        finally:
+            navegador.close()
+    return 0
+
+
 def reportar(datos):
     origen = os.environ["RADAR_DIRECCION"].rstrip("/")
     req = urllib.request.Request(
@@ -214,6 +292,10 @@ def reportar(datos):
 
 
 def main():
+    if "--explorar" in sys.argv:
+        i = sys.argv.index("--explorar")
+        ruta = sys.argv[i + 1] if i + 1 < len(sys.argv) else "Agendar cita>Persona Natural>Videoatención"
+        return explorar(ruta)
     probar = "--probar" in sys.argv
     inicio = time.time()
     try:
