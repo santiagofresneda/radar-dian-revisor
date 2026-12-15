@@ -30,6 +30,26 @@ SIN_CUPO = re.compile(r"no se encontraron especialidades", re.I)
 ELECTRICO = re.compile(r"el[eé]ctric|h[ií]brid", re.I)
 MEDELLIN = re.compile(r"medell[ií]n", re.I)
 
+
+def tramite_medellin(texto):
+    """True si algún trámite de vehículos eléctricos es de Medellín.
+
+    La DIAN lista cada trámite como "<Ciudad> - Solicitud de devolución ...
+    Vehículos eléctricos o Híbridos ...", así que la ciudad se busca en el mismo
+    trámite (justo antes de la palabra "eléctricos"), no en toda la página.
+    """
+    for m in ELECTRICO.finditer(texto):
+        i = m.start()
+        guion = texto.rfind(" - ", 0, i)
+        if guion >= 0 and i - guion < 200:
+            # La ciudad va pegada antes del guion; el resto es el nombre del trámite.
+            ventana = texto[max(0, guion - 12):i]
+        else:
+            ventana = texto[max(0, i - 150):i + 40]  # formato desconocido
+        if MEDELLIN.search(ventana):
+            return True
+    return False
+
 # Busca el elemento clicable más pequeño cuyo texto empieza por la etiqueta
 # (sin espacios, tildes, puntos ni mayúsculas) y le hace clic.
 CLIC_JS = """(obj) => {
@@ -168,10 +188,10 @@ def recorrer():
 
     if SIN_CUPO.search(texto):
         estado = "sin_cupo"
-    elif ELECTRICO.search(texto) and MEDELLIN.search(texto):
+    elif ELECTRICO.search(texto) and tramite_medellin(texto):
         estado = "cupo"
     elif ELECTRICO.search(texto):
-        estado = "cupo_revisar_ciudad"
+        estado = "cupo_revisar_ciudad"  # hay cupo, pero de otra ciudad: no se avisa
     else:
         estado = "otras_especialidades"
     return estado, texto[:1500]
